@@ -1106,7 +1106,13 @@ function toast(msg, type=''){ const el=$('toast'); el.textContent=msg; el.classN
 // data.enc.json está cifrado (RSA-OAEP + AES-GCM). La clave privada vive solo en este navegador.
 const KEY_LS = 'stockTracker.privKey';
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function keyFromLink(){
+  const m = location.hash.match(/[#&]k=([^&]+)/); if (!m) return;
+  localStorage.setItem(KEY_LS, decodeURIComponent(m[1]));
+  history.replaceState(null, '', location.pathname + location.search);
+}
 async function loadEncrypted(){
+  keyFromLink();
   const k = localStorage.getItem(KEY_LS); if (!k) throw new Error('nokey');
   const enc = await getJSON('data.enc.json');
   const priv = await crypto.subtle.importKey('pkcs8', unb64(k), { name:'RSA-OAEP', hash:'SHA-256' }, false, ['unwrapKey']);
@@ -1117,7 +1123,7 @@ async function loadEncrypted(){
 function askKey(msg){
   const el = $('loading');
   el.innerHTML = `<div style="max-width:520px;margin:0 auto;text-align:left">
-    <b>Tus datos están cifrados.</b> Pegá tu clave privada una sola vez; queda guardada en este navegador.
+    <b>Tus datos están cifrados.</b> Abrí el link con tu clave que te pasé (o pegala acá) una sola vez; queda guardada en este navegador.
     ${msg ? `<div style="color:#e5484d;margin-top:8px">${msg}</div>` : ''}
     <textarea id="keyIn" rows="5" style="width:100%;margin-top:10px;font-family:monospace;font-size:11px"></textarea>
     <button id="keyBtn" style="margin-top:8px">Abrir</button></div>`;
