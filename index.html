@@ -168,6 +168,9 @@
   #toast.success { border-color:var(--green); color:var(--green); }
   .loading { font-family:var(--mono); font-size:12px; color:var(--muted); padding:40px 0; text-align:center; }
   @media (prefers-reduced-motion: reduce){ * { transition:none !important; } }
+  .eye-btn { background:transparent; border:1px solid var(--border); border-radius:7px; color:var(--muted); min-height:36px; padding:0 10px; cursor:pointer; display:flex; align-items:center; }
+  .eye-btn:hover { color:var(--accent); }
+  body.priv #qAi { filter:blur(6px); user-select:none; }
 </style>
 </head>
 <body>
@@ -179,6 +182,7 @@
       <div class="logo-text">STOCK<span>/</span>TRACKER</div>
     </div>
     <div class="hdr-right">
+      <button class="eye-btn" id="eyeBtn" onclick="togglePriv()" aria-label="Mostrar montos" title="Mostrar montos"></button>
       <div class="seg" role="group" aria-label="Moneda">
         <button id="curARS" onclick="setCur('ARS')">ARS</button>
         <button id="curUSD" onclick="setCur('USD')">USD</button>
@@ -435,8 +439,17 @@ function todayLocal(){ const d=new Date(); return d.getFullYear()+'-'+String(d.g
 
 // ═══════════════════ FORMATO ═══════════════════
 const nf = (n,dec=2) => n==null||isNaN(n) ? '—' : n.toLocaleString('es-AR',{minimumFractionDigits:dec,maximumFractionDigits:dec});
-function money(n, cur=state.cur, dec){ if(n==null||isNaN(n)) return '—'; if(dec==null) dec = cur==='ARS' ? 0 : 2; return (n<0?'−':'') + (cur==='ARS'?'$ ':'US$ ') + nf(Math.abs(n),dec); }
-function smoney(n, cur){ return (n>0?'+':'') + money(n,cur); }
+// Modo privado: al abrir la página los montos están tapados; el ojito los muestra.
+let priv = true;
+const MASK = '•••••';
+const EYE_OPEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.9 8.3 2 12 2 12s3.5 7 10 7a9.9 9.9 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+function paintPriv(){ document.body.classList.toggle('priv', priv); const b=$('eyeBtn'); if (!b) return;
+  b.innerHTML = priv ? EYE_OFF : EYE_OPEN; const t = priv ? 'Mostrar montos' : 'Ocultar montos'; b.title = t; b.setAttribute('aria-label', t); }
+window.togglePriv = () => { priv = !priv; paintPriv(); if (D) { renderAll(); renderDataInfo(); } };
+const qty = (n,dec=0) => priv ? MASK : nf(n,dec);
+function money(n, cur=state.cur, dec){ if(n==null||isNaN(n)) return '—'; if (priv) return MASK; if(dec==null) dec = cur==='ARS' ? 0 : 2; return (n<0?'−':'') + (cur==='ARS'?'$ ':'US$ ') + nf(Math.abs(n),dec); }
+function smoney(n, cur){ return priv ? MASK : (n>0?'+':'') + money(n,cur); }
 function pct(x,dec=2){ if(x==null||isNaN(x)) return '—'; return (x>0?'+':x<0?'−':'') + nf(Math.abs(x*100),dec) + '%'; }
 const cls = x => x>0.000001 ? 'up' : x<-0.000001 ? 'down' : 'flat';
 const fdate = iso => { const [y,m,d]=iso.split('-'); return `${d}/${m}/${y.slice(2)}`; };
@@ -638,7 +651,7 @@ const axisY = (cb) => ({ grid:{color:GRID}, border:{display:false}, ticks:{ call
 const axisX = { grid:{display:false}, border:{color:GRID}, ticks:{ maxRotation:0, autoSkip:true, autoSkipPadding:18, maxTicksLimit:7 } };
 
 function btnRow(el, list, cur, fn){ $(el).innerHTML = list.map(([k,l]) => `<button class="pbtn${k===cur?' active':''}" onclick="${fn}('${k}')">${l}</button>`).join(''); }
-const compact = v => { const a=Math.abs(v); const pre = state.cur==='ARS'?'$':'US$'; return a>=1e6 ? pre+nf(v/1e6,1)+'M' : a>=1e3 ? pre+nf(v/1e3,0)+'k' : pre+nf(v,0); };
+const compact = v => { if (priv) return ''; const a=Math.abs(v); const pre = state.cur==='ARS'?'$':'US$'; return a>=1e6 ? pre+nf(v/1e6,1)+'M' : a>=1e3 ? pre+nf(v/1e3,0)+'k' : pre+nf(v,0); };
 
 function renderValor(){
   const c = calc[state.cur], e = dates.length-1;
@@ -732,7 +745,7 @@ function renderPos(){
   const tot = rows.reduce((s,r)=>s+r.val,0), totCost = rows.reduce((s,r)=>s+r.cost,0);
   $('posBody').innerHTML = rows.map(r => `<tr>
     <td><span class="tk"><i style="background:${color[r.t]||OTHER_COLOR}"></i>${esc(r.t)}</span><span class="sub">${esc(r.T.name)}</span></td>
-    <td>${nf(r.sh*(r.T.ratio||1),0)}<span class="sub">${nf(r.sh, r.sh<10?4:2)} acc.</span></td>
+    <td>${qty(r.sh*(r.T.ratio||1),0)}<span class="sub">${qty(r.sh, r.sh<10?4:2)} acc.</span></td>
     <td>${money(r.price, cur, 2)}<span class="sub ${cls(r.chg)}">${pct(r.chg)} día</span></td>
     <td>${money(r.ppc, cur, 2)}</td>
     <td>${money(r.val)}</td>
@@ -978,7 +991,7 @@ function renderHist(){
   $('histBody').innerHTML = tr.slice(0,histRows).map(x => `<tr>
     <td>${fdate(x.d)}</td><td><span class="tk">${esc(x.t)}</span></td>
     <td><span class="badge ${x.side==='buy'?'b-buy':'b-sell'}">${x.side==='buy'?'Compra':'Venta'}</span>${x.src==='manual'?'<span class="badge b-man">manual</span>':''}</td>
-    <td>${nf(x.q,0)}</td><td>${x.cur==='USD'?'US$ ':'$ '}${nf(x.px, x.cur==='USD'?2:0)}</td>
+    <td>${qty(x.q,0)}</td><td>${x.cur==='USD'?'US$ ':'$ '}${nf(x.px, x.cur==='USD'?2:0)}</td>
     <td>${money(cur==='USD'?x.usd:x.ars)}</td>
     <td>${x.src==='manual'?`<button class="btn btn-del" onclick="delTrade('${esc(x.id)}')">✕</button>`:''}</td></tr>`).join('');
   $('btnMore').hidden = tr.length <= histRows;
@@ -1140,12 +1153,16 @@ async function start(){
   const saved = lsGet(LS_KEY); if (saved) { state = {...state, ...(saved.state||{})}; manual = saved.manual||[]; }
   const opened = lsGet(LS_KEY+'.open'); if (opened) for (const [id,o] of Object.entries(opened)) $(id)?.classList.toggle('open', !!o);
   $('fDate').value = todayLocal();
-  $('dataInfo').innerHTML = `<b>Datos.</b> Operaciones y precios de IOL hasta el ${fdate(D.asOf)}. Control: IOL valuaba la cartera en $ ${nf(D.iol.valuationARS,0)} ese día. Precios en vivo: data912.com (acciones) y dolarapi.com (CCL/MEP), si tu navegador puede acceder.`;
+  renderDataInfo();
+  paintPriv();
   recompute(); fillSelectors(); setSide('buy');
   $('loading').hidden = true; $('app').hidden = false;
   renderQuote();
   loadLive(); setInterval(loadLive, 5*60*1000);
   const s = document.createElement('script'); s.src='https://accounts.google.com/gsi/client'; s.onload=initGIS; document.head.appendChild(s);
+}
+function renderDataInfo(){
+  $('dataInfo').innerHTML = `<b>Datos.</b> Operaciones y precios de IOL hasta el ${fdate(D.asOf)}. Control: IOL valuaba la cartera en $ ${qty(D.iol.valuationARS,0)} ese día. Precios en vivo: data912.com (acciones) y dolarapi.com (CCL/MEP), si tu navegador puede acceder.`;
 }
 start();
 }
