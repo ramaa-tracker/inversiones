@@ -35,9 +35,6 @@
   .seg button { font-family:var(--mono); font-size:11px; font-weight:700; letter-spacing:.06em; background:transparent; color:var(--muted); border:0; padding:8px 12px; cursor:pointer; min-height:36px; }
   .seg button.active { background:rgba(91,140,255,.16); color:var(--accent); }
   .seg button:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  #authBtn { font-family:var(--mono); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; background:transparent; border:1px solid var(--border); color:var(--muted); padding:8px 14px; border-radius:6px; cursor:pointer; display:flex; align-items:center; gap:8px; min-height:36px; }
-  #authBtn:hover { border-color:var(--accent); color:var(--accent); }
-  #authBtn.signed-in { border-color:var(--green); color:var(--green); }
 
   /* HERO */
   .hero { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:22px 24px; margin-bottom:16px; }
@@ -186,7 +183,6 @@
         <button id="curARS" onclick="setCur('ARS')">ARS</button>
         <button id="curUSD" onclick="setCur('USD')">USD</button>
       </div>
-      <button id="authBtn" onclick="handleAuth()"><span id="authIcon">○</span><span id="authLabel">Conectar Google</span></button>
     </div>
   </header>
 
@@ -374,7 +370,7 @@
           <div class="field" style="display:flex;align-items:flex-end"><button class="btn-add" id="btnAdd" onclick="addTrade()">+ Agregar</button></div>
         </div>
         <div class="form-hint" id="fHint"></div>
-        <div class="chart-note">Las operaciones que cargues acá se guardan en tu navegador (y en Drive si conectás Google). Cuando actualice los datos desde IOL, las que ya figuren allá se reemplazan solas.</div>
+        <div class="chart-note">Las operaciones que cargues acá se guardan en tu navegador. Cuando actualice los datos desde IOL, las que ya figuren allá se reemplazan solas.</div>
       </div></div>
     </div>
 
@@ -413,9 +409,6 @@
 <script>
 {
 // ═══════════════════ CONFIG ═══════════════════
-const GOOGLE_CLIENT_ID = '176785335670-isvhha97k2dhpu38n7pgi2npkrp8cab9.apps.googleusercontent.com';
-const DRIVE_FILE_NAME  = 'stock-tracker-data.json';
-const SCOPES           = 'https://www.googleapis.com/auth/drive.appdata';
 const LS_KEY = 'stockTracker.v1';
 const COLORS = ['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
 const OTHER_COLOR = '#5a5a6e';
@@ -427,7 +420,6 @@ let state = { cur:'USD', period:'T', valTf:'MAX', rendMode:'M', apoMode:'M' };
 let live = null;                    // {date, px:{t:usd}, ccl, mep}
 let calc = {};                      // resultados por moneda
 let charts = {};
-let tokenClient = null, accessToken = null, driveFileId = null;
 let side = 'buy', histRows = 15;
 
 const $ = id => document.getElementById(id);
@@ -997,7 +989,7 @@ function renderHist(){
 }
 
 // ═══════════════════ INTERACCIÓN ═══════════════════
-function save(){ lsSet(LS_KEY, {state, manual}); saveToDrive(); }
+function save(){ lsSet(LS_KEY, {state, manual}); }
 window.setCur = k => { state.cur=k; save(); renderAll(); };
 window.setPeriod = k => { state.period=k; save(); renderHero(); };
 window.setValTf = k => { state.valTf=k; save(); renderValor(); };
@@ -1067,49 +1059,6 @@ async function loadLive(){
   if (Object.keys(out.px).length) { live = out; recompute(); }
 }
 
-// ═══════════════════ GOOGLE DRIVE ═══════════════════
-function initGIS(){
-  if (!window.google) return;
-  tokenClient = google.accounts.oauth2.initTokenClient({ client_id:GOOGLE_CLIENT_ID, scope:SCOPES,
-    callback: async (resp) => {
-      if (resp.error) { toast('Error de autenticación: '+resp.error,'error'); return; }
-      accessToken = resp.access_token;
-      try { sessionStorage.setItem('st_token', accessToken); sessionStorage.setItem('st_token_exp', Date.now()+3500*1000); } catch(e){}
-      updateAuthUI(true); toast('Google Drive conectado ✓','success'); await loadFromDrive();
-    } });
-  let t=null, exp=0; try { t=sessionStorage.getItem('st_token'); exp=+sessionStorage.getItem('st_token_exp')||0; } catch(e){}
-  if (t && Date.now()<exp) { accessToken=t; updateAuthUI(true); loadFromDrive(); }
-}
-window.handleAuth = () => {
-  if (accessToken) { try { google.accounts.oauth2.revoke(accessToken,()=>{}); } catch(e){} accessToken=null; driveFileId=null;
-    try { sessionStorage.removeItem('st_token'); sessionStorage.removeItem('st_token_exp'); } catch(e){} updateAuthUI(false); toast('Sesión cerrada'); return; }
-  if (!tokenClient) { toast('Google no disponible en esta página, se guarda en el navegador','error'); return; }
-  tokenClient.requestAccessToken({ prompt:'consent' });
-};
-function updateAuthUI(on){ $('authBtn').className = on?'signed-in':''; $('authIcon').textContent = on?'●':'○'; $('authLabel').textContent = on?'Google conectado':'Conectar Google'; }
-async function saveToDrive(){
-  if (!accessToken) return;
-  const body = JSON.stringify({ manual, state });
-  try {
-    if (!driveFileId) {
-      const meta = await fetch('https://www.googleapis.com/drive/v3/files', { method:'POST', headers:{ Authorization:'Bearer '+accessToken, 'Content-Type':'application/json' },
-        body: JSON.stringify({ name:DRIVE_FILE_NAME, parents:['appDataFolder'] }) }).then(r=>r.json());
-      driveFileId = meta.id;
-    }
-    await fetch(`https://www.googleapis.com/upload/drive/v3/files/${driveFileId}?uploadType=media`, { method:'PATCH', headers:{ Authorization:'Bearer '+accessToken, 'Content-Type':'application/json' }, body });
-  } catch(e) { console.warn('Drive save error', e); }
-}
-async function loadFromDrive(){
-  try {
-    const list = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='${DRIVE_FILE_NAME}'`, { headers:{ Authorization:'Bearer '+accessToken } }).then(r=>r.json());
-    if (list.files && list.files.length) {
-      driveFileId = list.files[0].id;
-      const content = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, { headers:{ Authorization:'Bearer '+accessToken } }).then(r=>r.json());
-      if (Array.isArray(content.manual)) { const ids = new Set(manual.map(m=>m.id)); manual = manual.concat(content.manual.filter(m=>!ids.has(m.id))); }
-      lsSet(LS_KEY, {state, manual}); recompute(); toast('Datos cargados desde Drive ✓','success');
-    } else saveToDrive();
-  } catch(e) { console.warn('Drive load error', e); toast('Error al cargar desde Drive','error'); }
-}
 
 let toastTimer;
 function toast(msg, type=''){ const el=$('toast'); el.textContent=msg; el.className='show '+type; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.className='',2800); }
@@ -1158,7 +1107,6 @@ async function start(){
   $('loading').hidden = true; $('app').hidden = false;
   renderQuote();
   loadLive(); setInterval(loadLive, 5*60*1000);
-  const s = document.createElement('script'); s.src='https://accounts.google.com/gsi/client'; s.onload=initGIS; document.head.appendChild(s);
 }
 function renderDataInfo(){
   $('dataInfo').innerHTML = `<b>Datos.</b> Operaciones y precios de IOL hasta el ${fdate(D.asOf)}. Control: IOL valuaba la cartera en $ ${qty(D.iol.valuationARS,0)} ese día. Precios en vivo: data912.com (acciones) y dolarapi.com (CCL/MEP), si tu navegador puede acceder.`;
